@@ -466,6 +466,8 @@ tr:hover td{background:var(--bg)}
             <option value="2">شهران</option>
             <option value="3">ثلاثة أشهر</option>
             <option value="4">أربعة أشهر</option>
+            <option value="5">خمسة أشهر</option>
+            <option value="5o">🎁 عرض ٤ أشهر + الخامس مجاني</option>
             <option value="6">ستة أشهر</option>
           </select>
           <!-- للخصوصي: بالحصص -->
@@ -983,6 +985,7 @@ CREATE POLICY "allow_all" ON bealqalam_data
             <option value="2">شهران</option>
             <option value="3">ثلاثة أشهر</option>
             <option value="4">أربعة أشهر</option>
+            <option value="5">خمسة أشهر</option>
             <option value="6">ستة أشهر</option>
           </select>
         </div>
@@ -1229,6 +1232,7 @@ CREATE POLICY "allow_all" ON bealqalam_data
           <option value="">كل حالات الدفع</option>
           <option value="full">✅ دافع المبلغ كامل</option>
           <option value="due">⏳ عليه مبلغ متبقي</option>
+          <option value="offer">🎁 مسجلين بعرض ٤+١</option>
           <option value="expiring">⚠️ الشهر الماضي — لم ينته اشتراكهم</option>
           <option value="upcoming">📅 يبدأون الشهر القادم</option>
           <option value="ending">⏰ ينتهي اشتراكهم هذا الشهر</option>
@@ -1675,8 +1679,10 @@ function _financeStudentPayload(s){
   } else {
     for(let i=0;i<dur;i++) mks.push(monthKeyAt(s.start,i));
   }
-  const perMonth = (!isPrv && dur>1) ? Math.round((s.fee||0)/dur) : (s.fee||0);
-  const months = mks.map(mk=>{
+  const _of = s.offer==='4+1' && !isPrv;
+  const perMonth = (!isPrv && dur>1) ? Math.round((s.fee||0)/(_of?4:dur)) : (s.fee||0);
+  const months = mks.map((mk,i)=>{
+    if(_of && i===4) return {mk, amount:0, paid:true, method:'مجاني (عرض ٤+١)'};
     const paid = !!pays[mk];
     return {
       mk,
@@ -2835,6 +2841,7 @@ function renderStudents(){
   if(gf) list=list.filter(x=>x.group===gf);
   if(pf==='full') list=list.filter(x=>{const T=_stuTotals(x); return T.total>0 && T.paid>=T.total;});
   if(pf==='due')  list=list.filter(x=>{const T=_stuTotals(x); return T.total>T.paid;});
+  if(pf==='offer') list=list.filter(_isOffer);
   if(pf==='expiring')  list=getExpiringThisMonth(curY,curM);
   if(pf==='upcoming'){
     const nextM = curM===11 ? 0 : curM+1;
@@ -2868,7 +2875,8 @@ function renderStudents(){
   const archivedCount=all.filter(x=>x.archived).length;
   const frozenCount=all.filter(x=>x.frozen&&!x.archived).length;
   const inactiveCount=list.filter(x=>x.end&&new Date(x.end)<new Date()).length;
-  document.getElementById('stu-cnt').textContent=`${list.length} طالب${inactiveCount?' ('+inactiveCount+' منتهي الاشتراك)':''} — ${monthLabel(curY,curM)}${archivedCount?' | '+archivedCount+' مؤرشف)':''}`;
+  const offerCount=all.filter(x=>!x.archived&&_isOffer(x)).length;
+  document.getElementById('stu-cnt').textContent=`${list.length} طالب${inactiveCount?' ('+inactiveCount+' منتهي الاشتراك)':''} — ${monthLabel(curY,curM)}${archivedCount?' | '+archivedCount+' مؤرشف':''} | 🎁 عرض ٤+١: ${offerCount}`;
   document.getElementById('stu-tbl').innerHTML=list.map(s=>{
     const g=gmap[s.group];
     const T=_stuTotals(s);
@@ -2887,7 +2895,7 @@ function renderStudents(){
       <td><div style="display:flex;align-items:center;gap:8px">
         <div style="width:28px;height:28px;border-radius:50%;background:${g?g.color:'#3b82f6'};display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800;flex-shrink:0">${s.name.charAt(0)}</div>
         <div style="min-width:0">
-          <div style="font-weight:800;font-size:12.5px">${s.name}${s.frozen?' <span style="font-size:10px;color:#f59e0b">❄</span>':''}${badge}${s.notes?' <span title="'+String(s.notes).replace(/"/g,'&quot;')+'" style="cursor:help">📝</span>':''}</div>
+          <div style="font-weight:800;font-size:12.5px">${s.name}${s.frozen?' <span style="font-size:10px;color:#f59e0b">❄</span>':''}${badge}${_isOffer(s)?'<span style="display:inline-block;background:rgba(139,92,246,.14);color:#7c3aed;border:1px solid rgba(139,92,246,.3);border-radius:20px;padding:0 6px;font-size:10px;font-weight:800;margin-right:3px">🎁 عرض ٤+١</span>':''}${s.notes?' <span title="'+String(s.notes).replace(/"/g,'&quot;')+'" style="cursor:help">📝</span>':''}</div>
           <div style="margin-top:2px"><span class="bdg" style="background:${g?g.color+'22':'#ddd'};color:${g?g.color:'#999'};font-size:10px">${g?g.name:'بدون مجموعة'}</span>
             <span style="font-size:10px;color:var(--li);margin-right:4px">${s.sid||''}</span></div>
         </div>
@@ -2900,7 +2908,7 @@ function renderStudents(){
         <div style="font-size:12px;font-weight:800">${T.paid} <span style="color:var(--mu);font-weight:600">/ ${T.total} د</span></div>
         <div style="height:5px;background:var(--brd);border-radius:5px;overflow:hidden;margin:3px 0"><div style="height:100%;width:${pct}%;background:${pct>=100?'#10b981':'#f59e0b'}"></div></div>
         <div style="font-size:10.5px;font-weight:700;color:${rem?'#ef4444':'#10b981'}">${T.total?(rem?'باقي '+rem+' د':'✓ مدفوع كامل'):''}</div>
-        ${T.months.length>1?`<div style="font-size:10px;color:var(--mu);margin-top:2px">${T.months.map(m=>(m.paid?'✓':'○')+' '+MONTH_NAMES[Number(m.mk.slice(5))-1]).join(' · ')}</div>`:''}
+        ${T.months.length>1?`<div style="font-size:10px;color:var(--mu);margin-top:2px">${T.months.map(m=>(m.free?'🎁':m.paid?'✓':'○')+' '+MONTH_NAMES[Number(m.mk.slice(5))-1]).join(' · ')}</div>`:''}
       </td>
       <td style="text-align:center">
         <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11px;font-weight:700;color:${s.stationery?'#b45309':'var(--mu)'}">
@@ -2920,6 +2928,8 @@ function renderStudents(){
   }).join('')||'<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--mu)">لا توجد نتائج</td></tr>';
 }
 
+// عرض ٤ أشهر + الخامس مجاني
+function _isOffer(s){ return !!s && s.offer==='4+1'; }
 // المبلغ الإجمالي والمدفوع منه — من دفعات كل شهر بشكل منفصل
 function _stuTotals(s){
   const g=get('groups',[]).find(x=>x.id===s.group);
@@ -2930,12 +2940,13 @@ function _stuTotals(s){
   if(isPrv){ mks=[s.start.slice(0,7)]; }
   else { const dur=s.subscriptionMonths||1; for(let i=0;i<dur;i++) mks.push(monthKeyAt(s.start,i)); }
   const dur=s.subscriptionMonths||1;
-  const perMonth=(!isPrv && dur>1)?Math.round((s.fee||0)/dur):(s.fee||0);
-  const months=mks.map(mk=>({mk, amt: amts[mk]!==undefined?Number(amts[mk])||0:Number(perMonth)||0, paid:!!pays[mk]}));
+  const _of=_isOffer(s);
+  const perMonth=(!isPrv && dur>1)?Math.round((s.fee||0)/(_of?4:dur)):(s.fee||0);
+  const months=mks.map((mk,i)=>(_of&&i===4)?{mk,amt:0,paid:true,free:true}:({mk, amt: amts[mk]!==undefined?Number(amts[mk])||0:Number(perMonth)||0, paid:!!pays[mk]}));
   const total=months.reduce((a,m)=>a+m.amt,0);
   const paid=months.filter(m=>m.paid).reduce((a,m)=>a+m.amt,0);
   const n=s.totalSessions||s.monthlySessionCount;
-  const durLabel=isPrv?(n?_nSess(n):'باقة'):(dur===1?'شهر':dur===2?'شهرين':dur+' أشهر');
+  const durLabel=isPrv?(n?_nSess(n):'باقة'):(_of?'٤+١ 🎁':(dur===1?'شهر':dur===2?'شهرين':dur+' أشهر'));
   return {total, paid, months, durLabel};
 }
 
@@ -3013,7 +3024,7 @@ function openStuMo(id){
     if(document.getElementById('sf-teacher')) document.getElementById('sf-teacher').value=s.teacher||'';
     if(document.getElementById('sf-monthly-sessions')) document.getElementById('sf-monthly-sessions').value=s.monthlySessionCount||'';
     if(document.getElementById('sf-total-sessions')) document.getElementById('sf-total-sessions').value=s.totalSessions||'';
-    const durSel2=document.getElementById('sf-duration'); if(durSel2) durSel2.value=s.subscriptionMonths||'0';
+    const durSel2=document.getElementById('sf-duration'); if(durSel2) durSel2.value=_isOffer(s)?'5o':(s.subscriptionMonths||'0');
     const prvSessEl=document.getElementById('sf-prv-sessions-count');
     if(prvSessEl) prvSessEl.value = s.totalSessions||s.monthlySessionCount||'';
     // Show absence & comp sessions note
@@ -3071,7 +3082,8 @@ function saveStu(){
     stationeryAmt:Number(document.getElementById('sf-stat-amt')?.value)||5,
     monthlySessionCount: Number(document.getElementById('sf-monthly-sessions')?.value)||0,
     totalSessions: Number(document.getElementById('sf-total-sessions')?.value)||0,
-    subscriptionMonths: Number(document.getElementById('sf-duration')?.value)||0,
+    subscriptionMonths: parseInt(document.getElementById('sf-duration')?.value)||0,
+    offer: document.getElementById('sf-duration')?.value==='5o' ? '4+1' : '',
     prvSched: prvSchedData,
     registeredAt: editStuId ? (stus.find(x=>x.id===editStuId)?.registeredAt || new Date().toISOString()) : new Date().toISOString()};
   if(editStuId) obj.id = editStuId; // CRITICAL: without this, the per-month fee
@@ -3138,6 +3150,8 @@ function saveStu(){
       // Multi-month: read per-month amounts and paid checkboxes from modal
       for(let i=0;i<_dur;i++){
         const mk=monthKeyAt(_start,i);
+        // عرض ٤+١: الشهر الخامس مجاني — مبلغه صفر ويُعتبر مدفوع
+        if(obj.offer==='4+1' && i===4){ _amts[obj.id][mk]=0; _pays[obj.id][mk]=true; continue; }
         const feeInp=document.getElementById('sf-mfee-'+mk);
         const paidChk=document.getElementById('sf-mpaid-'+mk);
         if(feeInp){
@@ -6459,7 +6473,7 @@ function importFullBackup(){
 
 function calcGroupEndDate(){
   const startVal=document.getElementById('sf-start')?.value;
-  const duration=Number(document.getElementById('sf-duration')?.value)||0;
+  const duration=parseInt(document.getElementById('sf-duration')?.value)||0;
   setTimeout(updateMonthlyFees,50);
   if(!startVal||!duration) return;
   // Only auto-calculate for NEW students or when duration changes
@@ -6476,7 +6490,8 @@ function calcGroupEndDate(){
 
 function updateMonthlyFees(){
   const startVal=document.getElementById('sf-start')?.value;
-  const duration=Number(document.getElementById('sf-duration')?.value)||0;
+  const duration=parseInt(document.getElementById('sf-duration')?.value)||0;
+  const _offer=document.getElementById('sf-duration')?.value==='5o';
   const totalFee=Number(document.getElementById('sf-fee')?.value)||0;
   const wrap=document.getElementById('sf-monthly-fees-wrap');
   const list=document.getElementById('sf-monthly-fees-list');
@@ -6500,8 +6515,17 @@ function updateMonthlyFees(){
   const stuId=editStuId;
   const pays=stuId?(get('pays',{})[stuId]||{}):{};
   const amts=stuId?(get('payAmounts',{})[stuId]||{}):{};
-  const defPerMonth=duration>0?Math.round(totalFee/duration):totalFee;
-  list.innerHTML=months.map(function(mn){
+  const defPerMonth=duration>0?Math.round(totalFee/(_offer?4:duration)):totalFee;
+  list.innerHTML=months.map(function(mn,_i){
+    if(_offer && _i===4){
+      return '<div style="display:grid;grid-template-columns:1fr 90px auto 32px;gap:8px;align-items:center;padding:10px 12px;border-radius:9px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.3);margin-bottom:4px">'
+        +'<div><div style="font-size:13px;font-weight:800;color:var(--tx)">'+mn.label+'</div>'
+        +'<div style="font-size:10px;color:#7c3aed;font-weight:800">🎁 الشهر المجاني (عرض ٤+١)</div></div>'
+        +'<input class="fi" type="number" id="sf-mfee-'+mn.mk+'" value="0" disabled style="padding:5px 8px;font-size:12px;text-align:center">'
+        +'<span style="font-size:12px;color:var(--mu)">د</span>'
+        +'<input type="checkbox" id="sf-mpaid-'+mn.mk+'" checked disabled style="width:18px;height:18px;accent-color:#7c3aed">'
+        +'</div>';
+    }
     const paid=!!(pays[mn.mk]);
     const curAmt=amts[mn.mk]!==undefined?amts[mn.mk]:defPerMonth;
     const bg=paid?'rgba(16,185,129,.08)':(mn.isCurrent?'rgba(245,158,11,.06)':'var(--card)');
